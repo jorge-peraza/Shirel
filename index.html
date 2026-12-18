@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7a8c8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Pink Planet</title>
+<link rel="preload" as="image" href="dibujo.webp">
+<style>
+  :root {
+    --plum: #3e1d36;
+    --plum-soft: rgba(62, 29, 54, .55);
+    --pink: #f59ac0;
+    --ease-out: cubic-bezier(.22, 1, .36, 1);
+    --spring: cubic-bezier(.34, 1.56, .64, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    min-height: 100dvh;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+    color: var(--plum);
+    background: linear-gradient(180deg, #f5a3c6 0%, #f9c4dc 32%, #fde3ee 62%, #ffffff 100%);
+    background-attachment: fixed;
+    -webkit-user-select: none; user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+
+  /* ---------- Capas ---------- */
+  #blobs, #stars, #intro, #flash, #player { position: fixed; inset: 0; }
+  #blobs { z-index: 0; overflow: hidden; pointer-events: none; }
+  #stars { z-index: 4; pointer-events: none; width: 100%; height: 100%; }
+  /* cursor:pointer hace que Safari de iPhone mande el toque aunque no sea un botón */
+  #intro { z-index: 3; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
+  #flash {
+    z-index: 5; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 50% 50%, #ffffff 0%, #fff4f9 40%, #ffd9ea 80%, #ffc6df 100%);
+  }
+  #player { z-index: 2; display: grid; place-items: center; visibility: hidden; padding: env(safe-area-inset-top) 20px env(safe-area-inset-bottom); }
+  body.revealed #stars { z-index: 1; }
+  body.revealed #player { visibility: visible; }
+  body.revealed #intro { display: none; }
+
+  /* Manchas de color detrás del cristal */
+  .blob { position: absolute; border-radius: 50%; filter: blur(50px); opacity: .75; animation: float 14s ease-in-out infinite alternate; }
+  .b1 { width: 60vmax; height: 60vmax; left: -18vmax; top: 30%; background: #ff8cbf; }
+  .b2 { width: 50vmax; height: 50vmax; right: -16vmax; top: 48%; background: #cdb8ff; animation-duration: 18s; }
+  .b3 { width: 38vmax; height: 38vmax; left: 30%; top: 68%; background: #ffd0a8; animation-duration: 16s; opacity: .6; }
+  .b4 { width: 34vmax; height: 34vmax; right: 5%; top: -8%; background: #ffffff; animation-duration: 20s; opacity: .55; }
+  @keyframes float {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to   { transform: translate3d(4vmax, -5vmax, 0) scale(1.12); }
+  }
+
+  /* ---------- Pantalla de inicio ---------- */
+  #gate {
+    display: grid; justify-items: center; gap: 14px;
+    font-size: 15px; letter-spacing: .22em; text-transform: lowercase; font-weight: 500;
+    max-width: 90vw; text-align: center; line-height: 1.6;
+    color: rgba(62, 29, 54, .7);
+    transition: opacity .5s ease, transform .5s ease;
+  }
+  #gate .spark { width: 34px; height: 34px; animation: gatePulse 2.2s ease-in-out infinite; }
+  #gate span { animation: gateText 2.2s ease-in-out infinite; }
+  @keyframes gatePulse { 0%,100% { transform: scale(.8) rotate(0deg); opacity: .6; } 50% { transform: scale(1.15) rotate(45deg); opacity: 1; } }
+  @keyframes gateText { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+  body.started #gate { opacity: 0; transform: scale(.9); pointer-events: none; }
+
+  /* ---------- El dibujo ---------- */
+  #intro { transition: none; }
+  #drawing {
+    --dw: min(74vw, 62vh, 560px);
+    position: absolute; left: 50%; top: 50%;
+    width: var(--dw);
+    aspect-ratio: 899 / 1216;
+    margin-left: calc(var(--dw) / -2);
+    margin-top: calc(var(--dw) * 1216 / 899 / -2);
+    opacity: 0; pointer-events: none;
+    perspective: 1100px;
+  }
+  #drawing img {
+    width: 100%; height: 100%; display: block;
+    filter: drop-shadow(0 0 6px rgba(120, 130, 255, .9)) drop-shadow(0 0 18px rgba(255, 120, 190, .55));
+  }
+  #drawing .flip, #drawing .slices, #drawing .cube { position: absolute; inset: 0; }
+  body.started #drawing { opacity: 1; animation: swoop .28s cubic-bezier(.3, .9, .3, 1) both; }
+
+  /* Sale de un lado rapidísimo, casi ni se alcanza a ver */
+  @keyframes swoop {
+    0%   { transform: translate3d(-130vw, -10vh, 0) rotate(-25deg) scale(1.6); }
+    100% { transform: translate3d(0, 0, 0) rotate(0) scale(1); }
+  }
+
+  /* Qué versión del dibujo se ve en cada escena */
+  #drawing .slices, #drawing .cube { display: none; }
+  #drawing[data-show="slices"] .flip, #drawing[data-show="cube"] .flip { display: none; }
+  #drawing[data-show="slices"] .slices { display: block; }
+  #drawing[data-show="cube"] .cube { display: block; }
+
+  /* Tiras desacomodadas (efecto "cortado") */
+  .slices .sl { position: absolute; inset: 0; }
+  .slices .sl:nth-child(1) { clip-path: inset(0 0 75% 0); }
+  .slices .sl:nth-child(2) { clip-path: inset(25% 0 50% 0); }
+  .slices .sl:nth-child(3) { clip-path: inset(50% 0 25% 0); }
+  .slices .sl:nth-child(4) { clip-path: inset(75% 0 0 0); }
+
+  /* Cubo 3D con el dibujo en cada cara */
+  .cube { transform-style: preserve-3d; }
+  .cube .face { position: absolute; inset: 0; backface-visibility: hidden; }
+  .cube .face:nth-child(1) { transform: rotateY(0deg)   translateZ(calc(var(--dw) / 2)); }
+  .cube .face:nth-child(2) { transform: rotateY(90deg)  translateZ(calc(var(--dw) / 2)); }
+  .cube .face:nth-child(3) { transform: rotateY(180deg) translateZ(calc(var(--dw) / 2)); }
+  .cube .face:nth-child(4) { transform: rotateY(270deg) translateZ(calc(var(--dw) / 2)); }
+
+  /* ---------- Reproductor ---------- */
+  .stage {
+    width: min(100%, 400px);
+    display: grid; gap: clamp(22px, 4.5vh, 40px);
+  }
+  .art {
+    position: relative; width: 100%; aspect-ratio: 1; border-radius: 22px;
+    box-shadow: 0 28px 60px -12px rgba(140, 40, 95, .38), 0 8px 18px rgba(140, 40, 95, .14);
+    transition: transform .6s var(--spring), box-shadow .6s ease;
+    transform-origin: 50% 55%;
+  }
+  .art img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; display: block; }
+  .art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+  body.paused .art { transform: scale(.86); box-shadow: 0 16px 34px -14px rgba(140, 40, 95, .3); }
+
+  .glass {
+    position: relative; border-radius: 30px;
+    padding: 22px 24px 18px;
+    background: linear-gradient(160deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .22));
+    -webkit-backdrop-filter: blur(28px) saturate(170%);
+            backdrop-filter: blur(28px) saturate(170%);
+    border: 1px solid rgba(255, 255, 255, .7);
+    box-shadow: 0 24px 50px -18px rgba(140, 40, 95, .35), inset 0 1px 0 rgba(255, 255, 255, .9);
+  }
+  .meta { position: relative; text-align: center; padding: 0 34px; }
+  .title-wrap { overflow: hidden; }
+  #title {
+    font-size: 21px; font-weight: 700; letter-spacing: .01em; line-height: 1.25;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #artist { font-size: 18px; font-weight: 400; color: var(--plum-soft); margin-top: 2px; }
+  .swap { animation: swapIn .55s var(--ease-out) both; }
+  @keyframes swapIn { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+
+  .wave { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; gap: 2.5px; align-items: center; height: 18px; }
+  .wave i { width: 2.5px; height: 6px; border-radius: 2px; background: var(--plum-soft); }
+  body:not(.paused) .wave i { animation: bars 1s ease-in-out infinite; }
+  .wave i:nth-child(2) { animation-delay: -.3s !important; }
+  .wave i:nth-child(3) { animation-delay: -.6s !important; }
+  .wave i:nth-child(4) { animation-delay: -.15s !important; }
+  .wave i:nth-child(5) { animation-delay: -.45s !important; }
+  @keyframes bars { 0%,100% { height: 5px; } 50% { height: 17px; } }
+
+  .progress { margin-top: 20px; padding: 10px 0; cursor: pointer; touch-action: none; }
+  .track { position: relative; height: 6px; border-radius: 6px; background: rgba(62, 29, 54, .14); overflow: hidden; transition: height .25s var(--ease-out); }
+  .fill { position: absolute; inset: 0; width: 100%; transform-origin: left; transform: scaleX(0); background: rgba(62, 29, 54, .62); border-radius: inherit; }
+  .progress.dragging .track { height: 10px; }
+  .times { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; color: var(--plum-soft); font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+  .controls { display: flex; justify-content: center; align-items: center; gap: clamp(28px, 11vw, 54px); margin-top: 14px; }
+  .controls button { display: grid; place-items: center; border-radius: 50%; transition: transform .2s var(--ease-out), background .2s; }
+  .controls button:active { transform: scale(.86); background: rgba(62, 29, 54, .08); }
+  .controls svg { fill: var(--plum); display: block; }
+  .skip { width: 60px; height: 60px; }
+  .skip svg { width: 40px; height: 40px; }
+  #play { width: 76px; height: 76px; }
+  #play svg { width: 46px; height: 46px; position: absolute; transition: opacity .2s, transform .3s var(--spring); }
+  #play { position: relative; }
+  body.paused #play .i-pause, body:not(.paused) #play .i-play { opacity: 0; transform: scale(.5); }
+  /* Mientras no le hayan dado play, el botón "late" para invitar a picarle */
+  body.fresh #play::before {
+    content: ""; position: absolute; inset: 4px; border-radius: 50%;
+    background: rgba(62, 29, 54, .12); animation: invite 1.6s ease-out infinite;
+  }
+  @keyframes invite { from { transform: scale(.75); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+
+  .foot { display: flex; justify-content: flex-end; align-items: center; margin-top: 4px; }
+  .foot button { display: inline-flex; align-items: center; color: var(--plum-soft); }
+  .foot svg { fill: currentColor; }
+  #airplay { width: 30px; height: 30px; justify-content: center; }
+  #airplay[hidden] { display: none; }
+
+  /* Entrada del reproductor */
+  body.revealed .art   { animation: artIn 1.1s .1s var(--spring) both; }
+  body.revealed .glass { animation: glassIn 1s .3s var(--ease-out) both; }
+  @keyframes artIn  { from { opacity: 0; transform: translateY(-30px) scale(.7) rotate(-4deg); } to { opacity: 1; } }
+  @keyframes glassIn { from { opacity: 0; transform: translateY(50px) scale(.96); } to { opacity: 1; } }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 6;
+    transform: translate(-50%, 20px); opacity: 0; transition: .35s var(--ease-out);
+    padding: 10px 16px; border-radius: 14px; font-size: 13px;
+    background: rgba(255, 255, 255, .7); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-height: 700px) {
+    .stage { width: min(100%, 340px); gap: 18px; }
+    .glass { padding: 16px 20px 12px; }
+    .progress { margin-top: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .blob { animation: none; }
+  }
+</style>
+</head>
+<body class="paused fresh">
+
+<div id="blobs" aria-hidden="true">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div>
+</div>
+
+<canvas id="stars" aria-hidden="true"></canvas>
+
+<section id="intro">
+  <button id="gate" aria-label="Hola Shirel, toca la pantalla">
+    <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 0C12.6 7.2 16.8 11.4 24 12 16.8 12.6 12.6 16.8 12 24 11.4 16.8 7.2 12.6 0 12 7.2 11.4 11.4 7.2 12 0Z" style="filter: drop-shadow(0 0 4px rgba(255,105,170,.8))"/></svg>
+    <span>hola shirel toca la pantalla</span>
+  </button>
+  <div id="drawing" aria-hidden="true" data-show="flip">
+    <div class="flip"><img src="dibujo.webp" alt=""></div>
+    <div class="slices"><div class="sl"><img src="dibujo.webp" alt=""></div><div class="sl"><img src="dibujo.webp" alt=""></div><div class="sl"><img src="dibujo.webp" alt=""></div><div class="sl"><img src="dibujo.webp" alt=""></div></div>
+    <div class="cube"><div class="face"><img src="dibujo.webp" alt=""></div><div class="face"><img src="dibujo.webp" alt=""></div><div class="face"><img src="dibujo.webp" alt=""></div><div class="face"><img src="dibujo.webp" alt=""></div></div>
+  </div>
+</section>
+
+<div id="flash" aria-hidden="true"></div>
+
+<main id="player">
+  <div class="stage">
+    <div class="art"><img id="art" alt="Portada de Pink Planet"></div>
+
+    <section class="glass" aria-label="Reproductor">
+      <div class="meta">
+        <div class="title-wrap"><h1 id="title">PINK CITY</h1></div>
+        <p id="artist">Pink Sweat$</p>
+        <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="progress" id="progress" role="slider" aria-label="Posición" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+        <div class="track"><div class="fill" id="fill"></div></div>
+      </div>
+      <div class="times"><span id="cur">0:00</span><span id="rem">-0:30</span></div>
+
+      <div class="controls">
+        <button class="skip" id="prev" aria-label="Anterior">
+          <svg viewBox="0 0 40 40"><path d="M19 12.2v15.6c0 1-1.1 1.6-1.9 1L6.4 21a1.2 1.2 0 0 1 0-2l10.7-7.8c.8-.6 1.9 0 1.9 1Z"/><path d="M34 12.2v15.6c0 1-1.1 1.6-1.9 1L21.4 21a1.2 1.2 0 0 1 0-2l10.7-7.8c.8-.6 1.9 0 1.9 1Z"/></svg>
+        </button>
+        <button id="play" aria-label="Reproducir / Pausar">
+          <svg class="i-pause" viewBox="0 0 46 46"><rect x="10" y="7" width="9" height="32" rx="2.6"/><rect x="27" y="7" width="9" height="32" rx="2.6"/></svg>
+          <svg class="i-play" viewBox="0 0 46 46"><path d="M13 9.4v27.2c0 1.6 1.7 2.5 3 1.7l21.4-13.6a2 2 0 0 0 0-3.4L16 7.7c-1.3-.8-3 .1-3 1.7Z"/></svg>
+        </button>
+        <button class="skip" id="next" aria-label="Siguiente">
+          <svg viewBox="0 0 40 40"><path d="M6 12.2v15.6c0 1 1.1 1.6 1.9 1L18.6 21a1.2 1.2 0 0 0 0-2L7.9 11.2c-.8-.6-1.9 0-1.9 1Z"/><path d="M21 12.2v15.6c0 1 1.1 1.6 1.9 1L33.6 21a1.2 1.2 0 0 0 0-2L22.9 11.2c-.8-.6-1.9 0-1.9 1Z"/></svg>
+        </button>
+      </div>
+
+      <div class="foot">
+        <button id="airplay" aria-label="AirPlay" hidden>
+          <svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 15.5l5.5 6.5h-11l5.5-6.5Z"/><path d="M5.6 17.4A8.5 8.5 0 1 1 18.4 17.4l-1.3-1.5a6.5 6.5 0 1 0-10.2 0l-1.3 1.5Z" opacity=".9"/><path d="M8.2 14.4a4.5 4.5 0 1 1 7.6 0l-1.4-1.6a2.5 2.5 0 1 0-4.8 0l-1.4 1.6Z" opacity=".9"/></svg>
+        </button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="toast" role="status"></div>
+
+<audio id="audio" preload="auto" playsinline></audio>
+
+<script>
+(() => {
+  /* ---------------- Datos del álbum ---------------- */
+  const ALBUM = 'PINK PLANET', ARTIST = 'Pink Sweat$';
+  const COVER = 'https://i.scdn.co/image/ab67616d0000b273f5ff54479607d276eaad3e61';
+  const P = 'https://p.scdn.co/mp3-preview/';
+  const TRACKS = [
+    ['PINK CITY', '1L1flXpvXkY2DvqKO37qaT', 'ab6d08d66021ac356c149ba590029f692367dc69'],
+    ['Heaven', '4oqf6MtycHSGQ1g1q6XFwc', '23ab2523ff256b8f3552d72a4a5389197b903ee6'],
+    ['Paradise', '3Wp3IZDoDshzLAEDdtA8pf', 'e359723388606882326f2885f37366351bf0f343'],
+    ['Magic', '1o0F1E7b79goD7UnYN7QF5', '1f23a291b94b89521979ef4984d6c54994efe92b'],
+    ['So Sweet', '5X3xm1Ey7lPgrlLfPEUSMi', '056764cfada8c21815512e29661dc41494c178cd'],
+    ['Chains', '7mtaYZzhcxeJhSj7k8PHqs', '6942402020f89de3552550024eaa817eedc1daf3'],
+    ['Interlude', '3MI1UUwYKCz5y8Up0pNfIO', 'a011b6de4569ce9caf8de2e1624148a75d420442'],
+    ['Beautiful Life', '6FBg28ZMRCOxz70LeD2Pb1', '35abd7796214ce3a4a7b38318ee0e36585f44d33'],
+    ['PINK MONEY', '0VtW6h60swXlMxoYcwdggH', '8026b1276403a3370b1b76cdab5a347441f0a9e0'],
+    ['At My Worst', '00yCFRFQLu3OAhGahgVimh', '8226ddae05852bd6dd125f279f00f84ba5351f15'],
+    ['17', '0jPi9DvJsr1Pm3DXAMFQww', '60250cc5861cd81bf451a146bb8bb2aac9434f7b'],
+    ['Lows', '4jG428J8k0AInUlokLhtLa', '577f80eb1a1fc1531a19fc4697a8298fc090aeae'],
+    ['Not Alright', '5Q0lK9P82SknHYC0c2HFoe', '175ea919b36cd5ba4fe499bd21c5b30e4d2e1e73'],
+    ['Give It To Me', '0HmTBPovfJL66fxZCW6tim', '20a8f4f035a1eed4b0c2d385082eeff507d9b052'],
+    ['Icy', '2AyRbk0Yod4A63S6S7wfdF', 'da851b564c9cb518086cbe02fa2e01638734e4fa'],
+    ['PINK FAMILY', '2IBqa3fWcJJTfA6XJeN1Zf', '0bd32f653b34de51070f4845ebfcea9d17c15195'],
+    ['At My Worst (feat. Kehlani)', '306ediRjbmuizOLWtjDG3Z', 'f5546bdf79ae0eb1a98296ebd1cc87c30757a9f0'],
+  ].map(([title, id, prev]) => ({ title, id, src: P + prev }));
+
+  const $ = id => document.getElementById(id);
+  const body = document.body, audio = $('audio');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('art').src = COVER;
+
+  /* ---------------- Aleatorio sin repetir hasta que suenen todas ---------------- */
+  // "bag" son las canciones que faltan en esta vuelta; se saca una al azar y ya no vuelve
+  // hasta que se vacía. "queue" es el historial de lo que ha sonado, para que "anterior" funcione.
+  let bag = [];
+  const randomTrack = () => {
+    if (!bag.length) bag = TRACKS.map((_, i) => i);
+    const last = queue[queue.length - 1];
+    let k;
+    do { k = Math.random() * bag.length | 0; } while (bag.length > 1 && bag[k] === last);  // al empezar otra vuelta, no repite la que acaba de sonar
+    return bag.splice(k, 1)[0];
+  };
+  let queue = [], pos = -1, fails = 0, live = false;
+
+  function load(p, autoplay = true) {
+    if (p < 0) p = 0;
+    while (p >= queue.length) queue.push(randomTrack());
+    pos = p;
+    const t = TRACKS[queue[pos]];
+    audio.src = t.src;
+    const title = $('title');
+    title.textContent = t.title;
+    title.classList.remove('swap'); void title.offsetWidth; title.classList.add('swap');
+    setProgress(0, 30);
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: t.title, artist: ARTIST, album: ALBUM,
+        artwork: [{ src: COVER, sizes: '640x640', type: 'image/jpeg' }]
+      });
+    }
+    if (autoplay) play();
+  }
+
+  const play = () => { live = true; return audio.play().catch(() => body.classList.add('paused')); };
+  const toggle = () => audio.paused ? play() : audio.pause();
+  const next = () => load(pos + 1);
+  const prev = () => audio.currentTime > 3 ? (audio.currentTime = 0) : load(pos - 1);
+
+  audio.addEventListener('play', () => body.classList.remove('paused', 'fresh'));
+  audio.addEventListener('playing', () => { fails = 0; });
+  audio.addEventListener('pause', () => body.classList.add('paused'));
+  audio.addEventListener('ended', next);
+  audio.addEventListener('error', () => {
+    if (++fails > 3) { toast('No se pudo cargar la música. Revisa tu conexión.'); return; }
+    load(pos + 1, live);
+  });
+
+  $('play').addEventListener('click', toggle);
+  $('next').addEventListener('click', next);
+  $('prev').addEventListener('click', prev);
+
+  if ('mediaSession' in navigator) {
+    const ms = navigator.mediaSession;
+    ms.setActionHandler('play', play);
+    ms.setActionHandler('pause', () => audio.pause());
+    ms.setActionHandler('nexttrack', next);
+    ms.setActionHandler('previoustrack', prev);
+    try { ms.setActionHandler('seekto', e => { audio.currentTime = e.seekTime; }); } catch {}
+  }
+
+  // AirPlay (Safari / iOS)
+  if (window.WebKitPlaybackTargetAvailabilityEvent) {
+    audio.addEventListener('webkitplaybacktargetavailabilitychanged', e => { $('airplay').hidden = e.availability !== 'available'; });
+    $('airplay').addEventListener('click', () => audio.webkitShowPlaybackTargetPicker());
+  }
+
+  addEventListener('keydown', e => {
+    if (!body.classList.contains('revealed')) return;
+    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.code === 'ArrowRight') next();
+    else if (e.code === 'ArrowLeft') prev();
+  });
+
+  /* ---------------- Barra de progreso ---------------- */
+  const fmt = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  let dragging = false;
+  function setProgress(t, d) {
+    d = d || 30;
+    $('fill').style.transform = `scaleX(${Math.min(1, t / d)})`;
+    $('cur').textContent = fmt(t);
+    $('rem').textContent = '-' + fmt(d - t);
+    $('progress').setAttribute('aria-valuenow', Math.round(t / d * 100));
+  }
+  (function tick() {
+    if (!dragging) setProgress(audio.currentTime, audio.duration);
+    requestAnimationFrame(tick);
+  })();
+
+  const bar = $('progress');
+  const ratioAt = e => { const r = bar.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+  bar.addEventListener('pointerdown', e => {
+    dragging = true; bar.classList.add('dragging'); bar.setPointerCapture(e.pointerId);
+    setProgress(ratioAt(e) * (audio.duration || 30), audio.duration);
+  });
+  bar.addEventListener('pointermove', e => { if (dragging) setProgress(ratioAt(e) * (audio.duration || 30), audio.duration); });
+  const endDrag = e => {
+    if (!dragging) return;
+    dragging = false; bar.classList.remove('dragging');
+    if (audio.duration) audio.currentTime = ratioAt(e) * audio.duration;
+  };
+  bar.addEventListener('pointerup', endDrag);
+  bar.addEventListener('pointercancel', () => { dragging = false; bar.classList.remove('dragging'); });
+  bar.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') { e.stopPropagation(); audio.currentTime += 5; }
+    if (e.key === 'ArrowLeft') { e.stopPropagation(); audio.currentTime -= 5; }
+  });
+
+  let toastTimer;
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+  }
+
+  /* ---------------- Canvas de efectos ---------------- */
+  const cv = $('stars'), ctx = cv.getContext('2d');
+  let W, H, DPR;
+  function resize() {
+    DPR = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  resize(); addEventListener('resize', resize);
+
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.random() * a.length | 0];
+  const COLORS = ['255,255,255', '255,255,255', '255,214,235', '255,170,210', '214,200,255', '255,236,190', '190,205,255'];
+  let stars = [], parts = [], scFx = null, mode = 'idle', last = performance.now(), modeStart = 0, fw = {}, looping = false;
+
+  function addStar(o) {
+    stars.push(Object.assign({
+      x: Math.random() * W, y: Math.random() * H, vx: 0, vy: 0,
+      r: 4 + Math.random() * 8, grow: 0, rot: Math.random() * Math.PI,
+      vr: (Math.random() - .5) * 2, life: 0, ttl: 1 + Math.random(),
+      tw: 3 + Math.random() * 6, ph: Math.random() * 6.28,
+      c: COLORS[Math.random() * COLORS.length | 0]
+    }, o));
+  }
+
+  function drawSparkle(s, a) {
+    const r = s.r;
+    ctx.save();
+    ctx.translate(s.x, s.y); ctx.rotate(s.rot);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.1);
+    g.addColorStop(0, `rgba(${s.c},${a * .55})`);
+    g.addColorStop(1, `rgba(${s.c},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.1, 0, 6.283); ctx.fill();
+    ctx.fillStyle = `rgba(${s.c},${a})`;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.quadraticCurveTo(r * .1, -r * .1, r, 0);
+    ctx.quadraticCurveTo(r * .1, r * .1, 0, r);
+    ctx.quadraticCurveTo(-r * .1, r * .1, -r, 0);
+    ctx.quadraticCurveTo(-r * .1, -r * .1, 0, -r);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.beginPath(); ctx.arc(0, 0, r * .12, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+
+  function glow(x, y, r, c, a) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${c},${a})`);
+    g.addColorStop(1, `rgba(${c},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+  }
+  function seg(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+
+  /* ---- Pecesitos de colores (los efectos alrededor del pez) ---- */
+  // Se pinta el dibujo en varios colores una sola vez, en canvas chiquitos, y luego se reutilizan.
+  const FISH_COLORS = ['#ff4fae', '#a865ff', '#3fd8ff', '#5dff8f', '#ffc83a', '#ff5a5a', '#ffffff'];
+  let fishSprites = [];
+  const fishImg = new Image();
+  fishImg.onload = () => {
+    const w = 130, h = Math.round(w * 1216 / 899), pad = 18;
+    fishSprites = FISH_COLORS.map(c => {
+      const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+      const t = tmp.getContext('2d');
+      t.drawImage(fishImg, 0, 0, w, h);
+      t.globalCompositeOperation = 'source-in'; t.fillStyle = c; t.fillRect(0, 0, w, h);
+      const out = document.createElement('canvas'); out.width = w + pad * 2; out.height = h + pad * 2;
+      const g = out.getContext('2d');
+      g.shadowColor = c; g.shadowBlur = 12; g.drawImage(tmp, pad, pad);
+      g.shadowBlur = 0; g.drawImage(tmp, pad, pad);
+      return out;
+    });
+  };
+  fishImg.src = 'dibujo.webp';
+
+  function fish(o) {
+    parts.push(Object.assign({
+      k: 'fish', x: rnd(0, W), y: rnd(0, H), vx: 0, vy: 0, s: rnd(40, 90), grow: 0,
+      rot: rnd(-.4, .4), vr: 0, sp: Math.random() * FISH_COLORS.length | 0,
+      life: 0, ttl: rnd(1, 2), fx: Math.random() < .5, ph: rnd(0, 6)
+    }, o));
+  }
+  // Cómo se mueven los pecesitos en cada escena
+  function fishStart(m, dir) {
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H);
+    if (m === 'pop') {
+      for (let i = 0; i < 16; i++) fish({ pop: 1, ttl: rnd(.35, .6), life: -rnd(0, .35), s: rnd(45, 100) });
+    } else if (m === 'burst') {
+      for (let i = 0; i < 26; i++) {
+        const a = rnd(0, 6.283), sp = rnd(320, 950);
+        fish({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vr: rnd(-7, 7), s: rnd(35, 85), ttl: rnd(.6, 1) });
+      }
+    } else if (m === 'rain') {
+      for (let i = 0; i < 14; i++) fish({ x: rnd(-W * .2, W), y: rnd(-H * .2, H), vx: 150, vy: rnd(420, 650), rot: .35, ttl: 2 });
+    } else if (m === 'swirl') {
+      for (let i = 0; i < 12; i++)
+        fish({ orb: { a: i / 12 * 6.283, r: R * rnd(.42, .55), w: 4.2 * dir }, s: rnd(45, 75), ttl: 99 });
+    } else if (m === 'float') {
+      for (let i = 0; i < 14; i++) fish({ vy: -rnd(70, 180), wob: 50, ttl: rnd(1.5, 3), life: rnd(0, .4) });
+    }
+  }
+  function fishSpawn(m, dt) {
+    const cx = W / 2, cy = H / 2;
+    if (m === 'pop' && Math.random() < dt * 22) fish({ pop: 1, ttl: rnd(.3, .55), s: rnd(45, 100) });
+    else if (m === 'rain' && Math.random() < dt * 20) fish({ x: rnd(-W * .2, W), y: -70, vx: 150, vy: rnd(420, 650), rot: .35, ttl: 2 });
+    else if (m === 'float' && Math.random() < dt * 16) fish({ y: H + 70, vy: -rnd(90, 220), wob: 50, ttl: 3 });
+    else if (m === 'tunnel' && Math.random() < dt * 26) {
+      const a = rnd(0, 6.283), sp = rnd(250, 500);
+      fish({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, s: 12, grow: 230, ttl: .9, rot: rnd(-.6, .6) });
+    }
+  }
+  function drawFish(p, q, dt) {
+    if (p.orb) {                                    // dando vueltas alrededor del pez del centro
+      p.orb.a += p.orb.w * dt;
+      p.x = W / 2 + Math.cos(p.orb.a) * p.orb.r;
+      p.y = H / 2 + Math.sin(p.orb.a) * p.orb.r * .62;
+    } else {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.wob) p.x += Math.sin(p.life * 3 + p.ph) * p.wob * dt;
+    }
+    p.rot += p.vr * dt; p.s += p.grow * dt;
+    const sp = fishSprites[p.sp]; if (!sp) return;
+    let a = q < .15 ? q / .15 : q > .8 ? (1 - q) / .2 : 1;
+    let w = p.s;
+    if (p.pop) { const k = Math.sin(q * Math.PI); w *= .3 + .7 * k; a = k; }
+    if (p.orb) a = 1;
+    const h = w * sp.height / sp.width;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, a)) * .92;
+    ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    if (p.fx) ctx.scale(-1, 1);
+    ctx.drawImage(sp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
+
+  /* ---- Fuegos artificiales del final ---- */
+  const FW = ['255,62,150', '255,190,40', '150,100,255', '60,180,255', '255,255,255', '255,105,85', '255,130,215', '90,220,170'];
+  const GOLD = '255,190,40';
+  const spark = (x, y, vx, vy, o) => parts.push(Object.assign({ k: 's', x, y, vx, vy, life: 0, ttl: rnd(1, 1.7), w: rnd(1.6, 2.8) }, o));
+
+  // tipos: peonía (clásica), anillo, palmera y lluvia dorada
+  function explode(x, y, big, type) {
+    type = type || pick(['peony', 'peony', 'ring', 'palm', 'willow']);
+    const S = Math.max(.7, Math.min(W, H) / 700);
+    const c1 = pick(FW), c2 = Math.random() < .5 ? pick(FW) : c1;
+    const base = (big ? 380 : 270) * S * rnd(.85, 1.15);
+    if (type === 'ring') {
+      const n = 80, tilt = rnd(.35, 1);
+      for (let i = 0; i < n; i++) {
+        const ang = i / n * 6.283, sp = base * rnd(.96, 1);
+        spark(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp * tilt, { c: c1, w: 2.2, ttl: rnd(1.1, 1.4) });
+      }
+      for (let i = 0; i < 30; i++) {
+        const ang = rnd(0, 6.283), sp = base * rnd(.1, .35);
+        spark(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, { c: c2, w: 1.6, ttl: rnd(.8, 1.1) });
+      }
+    } else if (type === 'palm') {
+      const arms = rnd(9, 14) | 0;
+      for (let a = 0; a < arms; a++) {
+        const ang = a / arms * 6.283 + rnd(-.1, .1);
+        for (let j = 0; j < 7; j++) {
+          const sp = base * 1.05 * (1 - j * .06);
+          spark(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, { c: j < 2 ? '255,255,255' : GOLD, w: 3.6 - j * .3, ttl: rnd(1.6, 2), dg: .4, gr: 230 });
+        }
+      }
+    } else if (type === 'willow') {
+      for (let i = 0; i < 120; i++) {
+        const ang = rnd(0, 6.283), sp = base * rnd(.5, .95);
+        spark(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, { c: Math.random() < .2 ? '255,240,200' : GOLD, w: rnd(1.3, 2), ttl: rnd(2, 2.6), dg: .55, gr: 120, cr: true });
+      }
+    } else {
+      const n = big ? 160 : rnd(80, 115) | 0;
+      for (let i = 0; i < n; i++) {
+        const ang = i / n * 6.283 + rnd(-.05, .05);
+        const sp = base * (Math.random() < .72 ? rnd(.85, 1) : rnd(.3, .8));
+        spark(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, { c: i % 2 ? c1 : c2, cr: Math.random() < .35 });
+      }
+    }
+    parts.push({ k: 'f', x, y, life: 0, ttl: .45, r: base * .5, c: c1 });
+    parts.push({ k: 'o', x, y, life: 0, ttl: .5, r: base * .55, c: '255,255,255' });
+    for (let i = 0; i < (big ? 14 : 7); i++) {
+      const ang = rnd(0, 6.283), sp = base * rnd(.2, .9);
+      addStar({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, r: rnd(3, 8), grow: 6, ttl: rnd(1, 1.8) });
+    }
+  }
+  function launch() {
+    const x = W * rnd(.12, .88), ty = H * rnd(.12, .5), G = 700;
+    parts.push({ k: 'r', x, y: H + 10, vx: rnd(-40, 40), vy: -Math.sqrt(2 * G * (H + 10 - ty)), life: 0, G, c: pick(FW) });
+  }
+
+  function drawParts(dt) {
+    ctx.lineCap = 'round';
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.life += dt;
+      const L = p.life;
+
+      if (p.k === 'r') {                          // cohete subiendo
+        p.vy += p.G * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.vy > -50) { parts.splice(i, 1); explode(p.x, p.y, Math.random() < .3); continue; }
+        ctx.strokeStyle = `rgba(${p.c},.35)`; ctx.lineWidth = 6;
+        seg(p.x, p.y, p.x - p.vx * .07, p.y - p.vy * .07);
+        ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 2.4;
+        seg(p.x, p.y, p.x - p.vx * .04, p.y - p.vy * .04);
+        continue;
+      }
+      if (L > p.ttl) {
+        parts.splice(i, 1); continue;
+      }
+      const q = L / p.ttl;
+      if (L < 0) continue;
+      if (p.k === 'fish') { drawFish(p, q, dt); continue; }
+
+      switch (p.k) {
+        case 'f': {                               // destello de la explosión
+          glow(p.x, p.y, p.r * (.4 + q), p.c, (1 - q) * .6);
+          break;
+        }
+        case 'o': {                               // onda expansiva
+          const e = 1 - (1 - q) ** 3;
+          ctx.strokeStyle = `rgba(${p.c},${(1 - q) * .85})`; ctx.lineWidth = 1 + 4 * (1 - q);
+          ctx.beginPath(); ctx.arc(p.x, p.y, 10 + p.r * e, 0, 6.283); ctx.stroke();
+          break;
+        }
+        case 's': {                               // chispa de cohete
+          const drag = Math.pow(p.dg || .25, dt);
+          p.vx *= drag; p.vy = p.vy * drag + (p.gr ?? 170) * dt;
+          p.x += p.vx * dt; p.y += p.vy * dt;
+          let a = 1 - q * q;
+          if (p.cr && q > .45) a *= Math.random() < .5 ? 1 : .15;
+          const tx = p.x - p.vx * .06, ty = p.y - p.vy * .06;
+          ctx.strokeStyle = `rgba(${p.c},${a * .28})`; ctx.lineWidth = p.w * 3.2; seg(p.x, p.y, tx, ty);
+          ctx.strokeStyle = `rgba(${p.c},${a})`;       ctx.lineWidth = p.w;       seg(p.x, p.y, tx, ty);
+          break;
+        }
+      }
+    }
+  }
+
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    const t = (now - modeStart) / 1000;
+
+    if (scFx) fishSpawn(scFx, dt);
+
+    if (mode === 'burst') {
+      // suben cohetes, revientan, gran final y las estrellitas tapan todo
+      if (!fw.a) { fw.a = 1; for (let i = 0; i < 5; i++) launch(); }
+      const k = Math.min(1, t / 2.4);
+      if (t < 2.4 && Math.random() < dt * (4 + 12 * k)) launch();
+      if (t > 1.9 && Math.random() < dt * 7) explode(W * rnd(.1, .9), H * rnd(.1, .75), Math.random() < .4);
+      if (t > 1.8) for (let i = 0; i < 8 && stars.length < 700; i++)
+        addStar({ r: rnd(3, 8) + k * 14, grow: 10 + k * 40, ttl: rnd(1, 2), vy: -rnd(10, 40) });
+    } else if (mode === 'ambient') {
+      if (stars.length < 34 && Math.random() < .25)
+        addStar({ r: 3 + Math.random() * 6, ttl: 2.5 + Math.random() * 3, vy: -6 - Math.random() * 10, vx: (Math.random() - .5) * 6, vr: (Math.random() - .5) * .6 });
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    drawParts(dt);
+    for (let i = stars.length - 1; i >= 0; i--) {
+      const s = stars[i];
+      s.life += dt;
+      if (s.life > s.ttl) { stars.splice(i, 1); continue; }
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      s.vx *= .985; s.vy *= .985;
+      s.r += s.grow * dt; s.rot += s.vr * dt;
+      const p = s.life / s.ttl;
+      const env = p < .2 ? p / .2 : p > .7 ? (1 - p) / .3 : 1;
+      const tw = .6 + .4 * Math.sin(s.ph + s.life * s.tw);
+      drawSparkle(s, Math.max(0, env * tw));
+    }
+    if (mode !== 'idle' || stars.length || parts.length) requestAnimationFrame(frame);
+    else looping = false;
+  }
+  function ensureLoop() {
+    if (looping) return;
+    looping = true; last = performance.now(); requestAnimationFrame(frame);
+  }
+  function setMode(m) {
+    mode = m; modeStart = performance.now(); fw = {};
+    ensureLoop();
+  }
+
+  /* ---------------- Escenas estilo CapCut (cortes rápidos) ---------------- */
+  const intro = $('intro'), drawing = $('drawing');
+  const flipEl = drawing.querySelector('.flip'), cubeEl = drawing.querySelector('.cube');
+  const sliceEls = [...drawing.querySelectorAll('.sl')];
+  // El pez del centro siempre en su color; alrededor, pecesitos de colores
+  const SCENES = [
+    { d: 520, show: 'flip',   fx: 'pop',    a: ['rotateY(-42deg) rotateZ(-6deg) scale(.92)', 'rotateY(-28deg) rotateZ(-3deg) scale(1)'] },
+    { d: 460, show: 'flip',   fx: 'burst',  a: ['scale(1.45)', 'scale(1)'], flash: 1, shake: 1 },
+    { d: 440, show: 'slices', fx: 'rain',   flash: 1 },
+    { d: 720, show: 'cube',   fx: 'swirl',  spin: [25, -245], dir: -1 },
+    { d: 460, show: 'flip',   fx: 'tunnel', a: ['rotateY(180deg) rotateZ(8deg) scale(1.08)', 'rotateY(158deg) rotateZ(4deg) scale(1)'], flash: 1 },
+    { d: 520, show: 'flip',   fx: 'rain',   a: ['rotateZ(-12deg) scale(1.12)', 'rotateZ(5deg) scale(1)'] },
+    { d: 640, show: 'cube',   fx: 'swirl',  spin: [-20, 250], dir: 1 },
+    { d: 460, show: 'flip',   fx: 'float',  a: ['rotateX(180deg) rotateY(25deg) scale(.95)', 'rotateX(180deg) rotateY(10deg) scale(1)'], flash: 1 },
+    { d: 500, show: 'flip',   fx: 'burst',  a: ['rotateY(-15deg) rotateX(12deg) scale(1.25)', 'rotateY(-4deg) rotateX(3deg) scale(1)'], flash: 1 },
+  ];
+  const cancelAnims = el => el.getAnimations().forEach(a => a.cancel());
+
+  async function runScenes() {
+    intro.style.background = '#000';
+    for (const sc of SCENES) {
+      drawing.dataset.show = sc.show;             // corte de golpe
+      stars = []; parts = [];
+      scFx = sc.fx; fishStart(sc.fx, sc.dir || 1); setMode('scene');
+      if (sc.flash) $('flash').animate([{ opacity: .9 }, { opacity: 0 }], { duration: 170, easing: 'ease-out' });
+      if (sc.shake) intro.animate([
+        { transform: 'translate(0,0)' }, { transform: 'translate(-12px,8px)' }, { transform: 'translate(10px,-10px)' },
+        { transform: 'translate(-8px,-6px)' }, { transform: 'translate(6px,8px)' }, { transform: 'translate(0,0)' }
+      ], { duration: 320 });
+      if (sc.show === 'flip') {
+        cancelAnims(flipEl);
+        flipEl.animate(sc.a.map(t => ({ transform: t })), { duration: sc.d, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' });
+      } else if (sc.show === 'cube') {
+        const z = `translateZ(${-drawing.offsetWidth / 2}px) rotateX(-14deg) `;
+        cancelAnims(cubeEl);
+        cubeEl.animate([{ transform: z + `rotateY(${sc.spin[0]}deg)` }, { transform: z + `rotateY(${sc.spin[1]}deg)` }],
+                       { duration: sc.d, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' });
+      } else if (sc.show === 'slices') {
+        sliceEls.forEach((el, i) => {
+          const s = i % 2 ? -1 : 1;
+          el.animate([
+            { transform: `translateX(${s * 22}%)` }, { transform: `translateX(${-s * 9}%)` },
+            { transform: `translateX(${s * 5}%)` },  { transform: `translateX(${-s * 2}%)` }, { transform: 'translateX(0)' }
+          ], { duration: sc.d, easing: 'steps(5, end)', fill: 'forwards' });
+        });
+        drawing.querySelector('.slices').animate([{ transform: 'rotate(-10deg) scale(1.1)' }, { transform: 'rotate(-4deg) scale(1)' }],
+                                                 { duration: sc.d, fill: 'forwards' });
+      }
+      await wait(sc.d);
+    }
+    scFx = null;
+  }
+
+  /* ---------------- Secuencia ---------------- */
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const fade = (el, to, ms, easing = 'ease') =>
+    el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: to }], { duration: ms, easing, fill: 'forwards' }).finished;
+
+  let started = false;
+  async function start() {
+    if (started) return;
+    started = true;
+
+    // Se elige la primera canción al azar, pero NO suena hasta que piquen play
+    load(0, false);
+
+    if (reduced) {
+      body.classList.add('revealed'); setMode('ambient'); return;
+    }
+    body.classList.add('started');
+    await runScenes();
+
+    // De vuelta al rosa: el pez se va girando y suben los cohetes
+    intro.style.background = 'transparent';
+    stars = []; parts = [];
+    drawing.dataset.show = 'flip';
+    cancelAnims(flipEl);
+    $('flash').animate([{ opacity: .9 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' });
+    drawing.animate([{ transform: 'scale(1) rotate(0deg)', opacity: 1 }, { transform: 'scale(0) rotate(540deg)', opacity: 0 }],
+                    { duration: 420, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
+    setMode('burst');
+    await wait(2600);                       // cohetes
+    await fade($('flash'), 1, 1000, 'cubic-bezier(.5,0,.75,0)');   // las estrellas lo tapan todo
+    body.classList.add('revealed');         // sale el reproductor en pausa, esperando el play
+    stars = []; parts = [];
+    setMode('ambient');
+    for (let i = 0; i < 14; i++) addStar({ r: 3 + Math.random() * 6, ttl: 2 + Math.random() * 3, life: Math.random() * 1.5, vy: -8 });
+    await wait(150);
+    await fade($('flash'), 0, 1300, 'cubic-bezier(.25,1,.5,1)');
+  }
+
+  $('intro').addEventListener('click', start);
+  $('intro').addEventListener('touchend', start);   // respaldo para celulares
+  addEventListener('keydown', e => { if (!started && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); start(); } });
+})();
+</script>
+</body>
+</html>
